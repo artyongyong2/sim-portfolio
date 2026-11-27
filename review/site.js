@@ -113,6 +113,49 @@ function showImage(anchor) {
   dialog.showModal();
 }
 
+const workReturnKey = "sim-portfolio:work-return";
+const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+const workList = document.querySelector("[data-work-list]");
+const backToWorks = document.querySelector("[data-back-to-works]");
+
+if (workList) {
+  workList.addEventListener("click", event => {
+    const project = event.target.closest("[data-work-link]");
+    if (!project || !plainClick(event)) return;
+    try {
+      sessionStorage.setItem(workReturnKey, JSON.stringify({from: location.href, to: project.href, top: window.scrollY}));
+    } catch {}
+  });
+  window.addEventListener("pageshow", event => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(workReturnKey));
+      if (saved?.from !== location.href) return;
+      const returned = event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+      if (!returned && !saved.returning) return;
+      sessionStorage.removeItem(workReturnKey);
+      requestAnimationFrame(() => window.scrollTo(0, saved.top));
+    } catch {}
+  });
+}
+
+backToWorks?.addEventListener("click", event => {
+  if (!plainClick(event)) return;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(workReturnKey));
+    if (saved?.to !== location.href) return;
+    const navigation = window.navigation;
+    const previous = navigation?.entries()[navigation.currentEntry.index - 1]?.url || document.referrer;
+    if (history.length > 1 && saved.from === previous) {
+      event.preventDefault();
+      history.back();
+    } else {
+      sessionStorage.setItem(workReturnKey, JSON.stringify({...saved, returning:true}));
+      event.preventDefault();
+      location.assign(saved.from);
+    }
+  } catch {}
+});
+
 document.addEventListener("click", event => {
   const anchor = event.target.closest("a");
   if (!anchor || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
