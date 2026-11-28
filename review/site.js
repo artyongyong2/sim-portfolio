@@ -192,7 +192,7 @@ if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!navigator.connectio
   }
 }
 
-function showImage(anchor) {
+function showImage(anchor, selectedImage) {
   const group=anchor.closest(".project-detail");
   const images=group?[...group.querySelectorAll("[data-still]")].filter(link=>!link.closest("[hidden]")):[anchor];
   let index=Math.max(0,images.indexOf(anchor));
@@ -218,8 +218,8 @@ function showImage(anchor) {
   count.setAttribute("aria-live","polite");
   function show(offset=0) {
     index=Math.max(0,Math.min(images.length-1,index+offset));
-    image.src=images[index].href;
-    image.alt=images[index].querySelector("img")?.alt||images[index].getAttribute("aria-label")||"작업 이미지";
+    image.src=selectedImage?.currentSrc||images[index].href;
+    image.alt=selectedImage?.alt||images[index].querySelector("img")?.alt||images[index].getAttribute("aria-label")||"작업 이미지";
     count.textContent=`${index+1} / ${images.length}`;
     viewport.scrollTo(0,0);
   }
@@ -324,6 +324,6 @@ document.addEventListener("click", event => {
     play(anchor.closest("[data-video]"), anchor);
   } else if (anchor.hasAttribute("data-still") && typeof HTMLDialogElement !== "undefined") {
     event.preventDefault();
-    showImage(anchor);
+    showImage(anchor,event.target.closest(".companion-grid img"));
   }
 });
