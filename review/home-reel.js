@@ -23,6 +23,7 @@ class HomeReelPlayer {
     this.label = root.querySelector(".hero-label");
     this.posterCaption = root.querySelector("[data-reel-poster-caption]");
     this.posterHref = this.artLink.getAttribute("href");
+    this.posterMode = this.artLink.hasAttribute("data-still") ? "image" : this.posterHref ? "detail" : "thumbnail";
     this.posterLabel = this.artLink.getAttribute("aria-label");
     this.button = root.querySelector("[data-reel-toggle]");
     const captions = root.querySelectorAll("[data-reel-caption]");
@@ -189,9 +190,14 @@ class HomeReelPlayer {
   }
 
   setLink(item) {
-    const href=item?.href||this.posterHref;
-    this.artLink.setAttribute("href",href);
-    this.label.setAttribute("href",href);
+    const href=item ? item.href : this.posterHref;
+    const mode=item?.mode ?? this.posterMode;
+    for (const link of [this.artLink,this.label]) {
+      if(href)link.setAttribute("href",href);
+      else link.removeAttribute("href");
+      link.toggleAttribute("data-still",mode==="image");
+      link.toggleAttribute("data-work-link",mode==="detail");
+    }
     this.artLink.setAttribute("aria-label",item?.title||this.posterLabel);
     this.posterCaption.setAttribute("aria-hidden",String(Boolean(item)));
     this.slots.forEach(slot=>slot.caption.setAttribute("aria-hidden",String(!item||slot.item!==item)));

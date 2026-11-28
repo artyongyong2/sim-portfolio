@@ -97,7 +97,7 @@ a:focus-visible, button:focus-visible, video:focus-visible, [tabindex]:focus-vis
 .card > a { display: block; text-decoration: none; }
 .card-copy { padding-top: .55rem; }
 .card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; font-size: clamp(1.12rem, 2vw, 1.35rem); margin-bottom: .25rem; overflow-wrap: anywhere; text-wrap: initial; }
-.card h3 span { color: var(--muted); font-size: 1rem; }
+.card h3 .card-arrow { color: var(--muted); font-size: 1rem; }
 .card p { font-size: 1rem; line-height: 1.5; }
 .card a:hover h3 { text-decoration: underline; text-underline-offset: .22em; }
 .placeholder { padding: 1rem; color: var(--muted); text-align: center; }
@@ -209,4 +209,25 @@ figcaption { color: var(--muted); padding-top: .58rem; font-size: .91rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+}
+.year-links { display:flex; gap:.4rem 1.1rem; flex-wrap:wrap; padding-block:.55rem; border-bottom:1px solid var(--line); }
+.year-links a { color:var(--muted); text-underline-offset:.25em; padding-block:.25rem; }
+.company-carousel { min-width:0; }
+.carousel-track { display:grid; grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:100%; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; position:relative; }
+.carousel-track .card { scroll-snap-align:start; }
+.carousel-track.is-dragging { scroll-snap-type:none; cursor:grabbing; user-select:none; }
+.carousel-controls { display:flex; align-items:center; justify-content:flex-end; gap:.6rem; margin-top:.6rem; color:var(--muted); }
+.carousel-controls button { min-height:2.75rem; min-width:2.75rem; background:var(--panel); color:var(--text); border:1px solid var(--line); cursor:pointer; }
+.carousel-controls button:disabled { opacity:.4; cursor:default; }
+.video-stage .play { z-index:1; background:#141414e8; }
+.lightbox-header output { align-self:center; color:var(--muted); }
+.gallery-wide { grid-column:1/-1; }
+.video-stage .clip-overlay { z-index:1; opacity:0; pointer-events:none; }
+.work-year .company-count { font-size:.875rem; }
+.about img { max-inline-size:min(100%,20rem); height:auto; margin-bottom:1rem; }
+@media (min-width:540px) {
+  .company-carousel .carousel-track { grid-auto-columns:calc((100% - var(--gutter)) / 2); }
+}
+@media (min-width:820px) {
+  .company-carousel[data-columns="3"] .carousel-track { grid-auto-columns:calc((100% - 2 * var(--gutter)) / 3); }
 }
