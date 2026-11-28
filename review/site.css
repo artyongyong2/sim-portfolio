@@ -142,6 +142,7 @@ figcaption { color: var(--muted); padding-top: .58rem; font-size: .91rem; }
 .about { display: grid; gap: 2rem; padding-block: clamp(2rem, 4.2vw, 3.65rem); }
 .detail-info { max-width: 72ch; padding-block: clamp(1.45rem, 3vw, 2.4rem); }
 .detail-info h2, .gallery-block h2, .about h2 { font-size: clamp(1.3rem, 2.8vw, 1.75rem); margin-bottom: .6rem; }
+.detail-info h2:not(:first-child) { margin-top: 1.15rem; }
 .detail-info h3, .about h3 { font-size: 1.18rem; margin: 1.45rem 0 .6rem; }
 .detail-tools { margin-top: .8rem; }
 .detail-tools strong { color: var(--text); font-weight: 600; margin-right: .35rem; }
