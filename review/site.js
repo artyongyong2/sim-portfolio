@@ -1,5 +1,65 @@
 let activeVideo;
 
+function initCompanyFocus(section){
+  const rows=[...section.querySelectorAll(":scope > .work-row")];
+  if(!rows.length)return;
+  let active,hover,preview,pending=false,lastScroll=scrollY;
+  function setActive(row){
+    if(active===row)return;
+    active?.classList.remove("is-company-focused");
+    active=row;
+    active?.classList.add("is-company-focused");
+    section.classList.toggle("has-company-focus",Boolean(row));
+  }
+  function render(){
+    pending=false;
+    if(preview||hover){setActive(preview||hover);return;}
+    const height=window.visualViewport?.height||innerHeight;
+    const center=height*.51;
+    let best,current;
+    for(const row of rows){
+      const {top,bottom,height:rowHeight}=row.getBoundingClientRect();
+      const exposure=Math.min(height,bottom)-Math.max(0,top);
+      if(exposure<2||!rowHeight)continue;
+      const distance=Math.abs((top+bottom)/2-center)/height;
+      const score=distance+(1-exposure/Math.min(height,rowHeight))*.27;
+      if(row===active)current=score;
+      if(!best||score<best.score)best={row,score};
+    }
+    if(current!==undefined&&best&&current-best.score<.055)return;
+    setActive(best?.row);
+  }
+  function schedule(){
+    if(!pending){pending=true;requestAnimationFrame(render);}
+  }
+  const finePointer=matchMedia("(any-hover:hover) and (any-pointer:fine)");
+  section.addEventListener("pointermove",event=>{
+    if(!finePointer.matches||event.pointerType!=="mouse"||event.buttons)return;
+    const row=event.target.closest(".work-row");
+    if(row!==hover){hover=row;schedule();}
+  },{passive:true});
+  section.addEventListener("pointerleave",()=>{hover=null;schedule();});
+  window.addEventListener("scroll",()=>{
+    if(scrollY!==lastScroll){lastScroll=scrollY;hover=null;}
+    schedule();
+  },{passive:true});
+  window.addEventListener("resize",schedule,{passive:true});
+  section.addEventListener("company-focus-preview",event=>{
+    const {id,muted}=event.detail||{};
+    if(!id)preview=null;
+    else if(muted){
+      const others=rows.filter(row=>row.dataset.companyOrg!==id);
+      preview=others.find(row=>{
+        const bounds=row.getBoundingClientRect();
+        return bounds.top<innerHeight&&bounds.bottom>0;
+      })||others[0];
+    }else preview=active?.dataset.companyOrg===id?active:rows.find(row=>row.dataset.companyOrg===id);
+    schedule();
+  });
+  schedule();
+}
+for(const section of document.querySelectorAll("[data-company-focus]"))initCompanyFocus(section);
+
 const carousels = [...document.querySelectorAll("[data-carousel]")].map(carousel => {
   const track=carousel.querySelector(".carousel-track"), controls=carousel.querySelector(".carousel-controls");
   const cards=[...track.children], buttons=[...controls.querySelectorAll("button")];
@@ -83,10 +143,10 @@ for (const comparison of document.querySelectorAll("[data-compare]")) {
 
 const players = new WeakMap();
 
-function createPlayer(figure) {
-  const stage = figure.querySelector(".video-stage");
+function createPlayer(figure, stage) {
   const video = document.createElement("video");
   const state = {video, end:null, clearFade(){
+    state.overlay?.pause();
     state.overlay?.remove();
     state.overlay=null;
     state.fading=false;
@@ -98,6 +158,10 @@ function createPlayer(figure) {
   video.tabIndex = 0;
   video.setAttribute("aria-label", figure.dataset.label);
   video.src = figure.dataset.video;
+  video.addEventListener("loadedmetadata",()=>{
+    if(video.videoWidth&&video.videoHeight&&stage.classList.contains("lightbox-viewport"))
+      stage.style.setProperty("--video-ratio",video.videoWidth+"/"+video.videoHeight);
+  });
   video.addEventListener("play", () => {
     if (activeVideo && activeVideo !== video) activeVideo.pause();
     activeVideo = video;
@@ -150,19 +214,28 @@ function createPlayer(figure) {
     const fallback = document.createElement("a");
     fallback.className = "play";
     fallback.href = figure.dataset.video;
-    fallback.textContent = "원본 영상 열기";
+    fallback.textContent = "영상 로딩 실패 · 원본 영상 열기";
     stage.replaceChildren(fallback);
-    figure.classList.remove("has-player");
-    players.delete(figure);
+    if(players.get(figure)===state){
+      figure.classList.remove("has-player");
+      players.delete(figure);
+    }
   });
   stage.replaceChildren(video);
-  figure.classList.add("has-player");
-  players.set(figure, state);
   return state;
 }
 
 function play(figure, trigger,automatic=false) {
-  const state = players.get(figure) || createPlayer(figure);
+  let state=players.get(figure);
+  if(!state){
+    state=createPlayer(figure,figure.querySelector(".video-stage"));
+    figure.classList.add("has-player");
+    players.set(figure,state);
+  }
+  startPlayback(state,trigger,automatic);
+}
+
+function startPlayback(state,trigger,automatic=false){
   const {video} = state;
   const isRange = trigger.dataset.play === "range";
   const start = isRange ? Number(trigger.dataset.start) : 0;
@@ -181,7 +254,7 @@ function play(figure, trigger,automatic=false) {
 }
 
 if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!navigator.connection?.saveData){
-  const auto=document.querySelector(".video-stage [data-auto=true][data-muted=true]");
+  const auto=document.querySelector(".video-figure:not(.gallery *) .video-stage [data-auto=true][data-muted=true]");
   if(auto){
     const observer=new IntersectionObserver(([entry])=>{
       if(!entry.isIntersecting)return;
@@ -192,15 +265,29 @@ if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!navigator.connectio
   }
 }
 
-function showImage(anchor, selectedImage) {
+function showMedia(anchor, selectedImage) {
+  const galleryVideo="[data-video] .video-stage [data-play]";
+  const videoAnchor=anchor.closest(".gallery")&&anchor.closest("[data-video]")?.querySelector(galleryVideo);
+  const initial=videoAnchor||anchor;
   const group=anchor.closest(".project-detail");
-  const images=group?[...group.querySelectorAll("[data-still]")].filter(link=>!link.closest("[hidden]")):[anchor];
-  let index=Math.max(0,images.indexOf(anchor));
+  const selector="[data-gallery-group]";
+  const singleGroup=!initial.matches(selector)&&initial.closest(selector);
+  const outerEntries=group?[...group.querySelectorAll(`${selector}, [data-still], .gallery ${galleryVideo}`)].filter(link=>{
+    if(link.closest("[hidden]"))return false;
+    const parent=link.closest(selector);
+    return !parent||(parent===singleGroup?link!==parent:link===parent);
+  }):[initial];
+  let entries=outerEntries,index=Math.max(0,entries.indexOf(initial)),groupIndex=null,player,removeGroup,closing=false;
   const dialog = document.createElement("dialog");
   dialog.className = "lightbox";
-  dialog.setAttribute("aria-label", "작업 이미지");
+  dialog.setAttribute("aria-label", "작업 미디어 감상");
   const header = document.createElement("div");
   header.className = "lightbox-header";
+  const back=document.createElement("button");
+  back.type="button";
+  back.textContent="그룹으로 돌아가기";
+  back.onclick=returnToGroup;
+  header.append(back);
   const zoom = document.createElement("button");
   zoom.type = "button";
   zoom.textContent = "원본 크기";
@@ -208,19 +295,140 @@ function showImage(anchor, selectedImage) {
   close.type = "button";
   close.textContent = "닫기";
   close.autofocus = true;
-  close.onclick = () => dialog.close();
+  close.onclick = dismiss;
   const viewport = document.createElement("div");
   viewport.className = "lightbox-viewport";
   viewport.tabIndex = 0;
-  viewport.setAttribute("aria-label", "이미지 감상 영역");
+  viewport.setAttribute("aria-label", "미디어 감상 영역");
   const image = new Image();
   const count=document.createElement("output");
   count.setAttribute("aria-live","polite");
-  function show(offset=0) {
-    index=Math.max(0,Math.min(images.length-1,index+offset));
-    image.src=selectedImage?.currentSrc||images[index].href;
-    image.alt=selectedImage?.alt||images[index].querySelector("img")?.alt||images[index].getAttribute("aria-label")||"작업 이미지";
-    count.textContent=`${index+1} / ${images.length}`;
+  const steps=[];
+  function release(state){
+    const {video}=state;
+    state.clearFade();
+    state.end=null;
+    video.pause();
+    if(activeVideo===video)activeVideo=null;
+    video.removeAttribute("src");
+    video.load();
+  }
+  function stop(){
+    if(player){release(player);player=null;}
+    removeGroup?.();
+    removeGroup=null;
+  }
+  function returnToGroup(){
+    const member=index;
+    entries=outerEntries;
+    index=groupIndex;
+    groupIndex=null;
+    show();
+    viewport.querySelectorAll(".lightbox-group-target")[member]?.focus({preventScroll:true});
+  }
+  function showGroup(entry){
+    const mosaic=document.createElement("div");
+    mosaic.className="gallery-group lightbox-group";
+    mosaic.dataset.columns=entry.dataset.columns;
+    const members=[];
+    for(const tile of entry.querySelectorAll(":scope > .gallery-group-tile")){
+      const panel=document.createElement("div");
+      panel.className="gallery-group-tile";
+      for(const frame of tile.querySelectorAll(".media-figure > .media-frame")){
+        const trigger=frame.querySelector("[data-play]");
+        let stage;
+        if(trigger){
+          stage=frame.cloneNode(true);
+          for(const poster of stage.querySelectorAll("[data-poster-src]"))poster.src=poster.dataset.posterSrc;
+          stage.querySelector(".play")?.remove();
+        }else{
+          stage=document.createElement("div");
+          stage.className="media-frame";
+          const still=new Image();
+          still.src=frame.href;
+          still.alt=frame.querySelector("img")?.alt||"";
+          stage.append(still);
+        }
+        const member=members.push(trigger||frame)-1;
+        const open=document.createElement("button");
+        open.type="button";
+        open.className="lightbox-group-target";
+        const label=trigger?.getAttribute("aria-label")||frame.querySelector("img")?.alt||`미디어 ${member+1}`;
+        open.setAttribute("aria-label",label+" · 개별 확대");
+        if(trigger){
+          const icon=document.createElement("span");
+          icon.className="lightbox-group-play";
+          icon.textContent="▶";
+          icon.setAttribute("aria-hidden","true");
+          open.append(icon);
+        }
+        open.onclick=()=>{
+          if(closing)return;
+          groupIndex=index;
+          entries=members;
+          index=member;
+          show();
+          back.focus({preventScroll:true});
+        };
+        stage.append(open);
+        panel.append(stage);
+      }
+      mosaic.append(panel);
+    }
+    viewport.replaceChildren(mosaic);
+    function fit(){
+      const height=Math.min(innerHeight*.84,innerHeight*.96-header.offsetHeight-26);
+      layoutGalleryGroup(mosaic,viewport.clientWidth,height);
+    }
+    const events=new AbortController();
+    for(const type of ["load","loadedmetadata"])mosaic.addEventListener(type,fit,{capture:true,signal:events.signal});
+    window.addEventListener("resize",fit,{signal:events.signal});
+    fit();
+    removeGroup=()=>events.abort();
+  }
+  function dismiss(){
+    if(closing)return;
+    closing=true;
+    player?.video.pause();
+    player?.clearFade();
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches){dialog.close();return;}
+    dialog.classList.add("is-closing");
+    dialog.animate([{opacity:1,transform:"scale(1)"},{opacity:0,transform:"scale(.985)"}],
+      {duration:150,easing:"ease-in",fill:"forwards"}).finished.then(()=>dialog.close());
+  }
+  function show(offset=0,trigger) {
+    const next=Math.max(0,Math.min(entries.length-1,index+offset));
+    if(closing||(offset&&next===index))return;
+    stop();
+    index=next;
+    const entry=entries[index];
+    const movie=entry.hasAttribute("data-play");
+    const composite=entry.matches(selector);
+    back.hidden=groupIndex===null;
+    zoom.hidden=movie||composite;
+    dialog.classList.remove("is-zoomed");
+    zoom.textContent="원본 크기";
+    viewport.classList.toggle("is-video",movie);
+    viewport.classList.toggle("is-group",composite);
+    dialog.classList.toggle("is-group",composite);
+    dialog.classList.toggle("is-group-member",groupIndex!==null);
+    viewport.style.removeProperty("--video-ratio");
+    if(composite)showGroup(entry);
+    else if(movie){
+      player=createPlayer(entry.closest("[data-video]"),viewport);
+      startPlayback(player,trigger||entry,true);
+    }else{
+      image.src=(entry===initial&&selectedImage?.currentSrc)||entry.href;
+      image.alt=(entry===initial&&selectedImage?.alt)||entry.querySelector("img")?.alt||entry.getAttribute("aria-label")||"작업 이미지";
+      viewport.replaceChildren(image);
+    }
+    count.textContent=`${index+1} / ${entries.length}`;
+    count.hidden=entries.length<2;
+    count.setAttribute("aria-label",groupIndex===null?"전체 미디어":"그룹 내 미디어");
+    for(const [direction,button] of steps){
+      button.hidden=entries.length<2;
+      button.setAttribute("aria-disabled",String(index+direction<0||index+direction>=entries.length));
+    }
     viewport.scrollTo(0,0);
   }
   zoom.onclick = () => {
@@ -228,46 +436,149 @@ function showImage(anchor, selectedImage) {
     zoom.textContent = zoomed ? "화면에 맞춤" : "원본 크기";
     viewport.scrollTo(0, 0);
   };
-  if(images.length>1){
-    for(const [offset,label] of [[-1,"이전 이미지"],[1,"다음 이미지"]]){
+  if(entries.length>1||entries.some(entry=>entry.matches(selector))){
+    for(const [offset,label] of [[-1,"이전 미디어"],[1,"다음 미디어"]]){
       const button=document.createElement("button");
       button.type="button";
       button.textContent=label;
       button.onclick=()=>show(offset);
+      steps.push([offset,button]);
       header.append(button);
     }
     header.append(count);
     dialog.addEventListener("keydown",event=>{
-      if(!["ArrowLeft","ArrowRight"].includes(event.key)||dialog.classList.contains("is-zoomed"))return;
+      if(!["ArrowLeft","ArrowRight"].includes(event.key)||dialog.classList.contains("is-zoomed")||event.target.closest("video"))return;
       event.preventDefault();
       show(event.key==="ArrowLeft"?-1:1);
     });
     let touch;
     viewport.addEventListener("touchstart",event=>{touch=event.touches[0];},{passive:true});
     viewport.addEventListener("touchend",event=>{
-      if(!touch||dialog.classList.contains("is-zoomed"))return;
+      if(!touch||dialog.classList.contains("is-zoomed")||viewport.classList.contains("is-video"))return;
       const end=event.changedTouches[0], x=end.clientX-touch.clientX, y=end.clientY-touch.clientY;
       if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y))show(x<0?1:-1);
       touch=null;
     },{passive:true});
   }
-  show();
   header.append(zoom, close);
-  viewport.append(image);
   dialog.append(header, viewport);
   document.body.append(dialog);
   dialog.addEventListener("click", event => {
+    if(dialog.classList.contains("is-group")&&!event.composedPath().includes(header)&&
+       !event.composedPath().some(node=>node.classList?.contains("lightbox-group"))){
+      dismiss();
+      return;
+    }
     if (event.target === dialog) {
       const box = dialog.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right ||
-          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+          event.clientY < box.top || event.clientY > box.bottom) dismiss();
     }
   });
+  dialog.addEventListener("cancel",event=>{
+    event.preventDefault();
+    if(groupIndex===null)dismiss();
+    else returnToGroup();
+  });
+  window.addEventListener("pagehide",stop);
   dialog.addEventListener("close", () => {
+    stop();
+    window.removeEventListener("pagehide",stop);
     dialog.remove();
     anchor.focus({preventScroll:true});
   }, {once:true});
   dialog.showModal();
+  show(0,videoAnchor?anchor:undefined);
+}
+
+function layoutGalleryGroup(group,available,maxHeight=Infinity){
+  const tiles=[...group.querySelectorAll(":scope > .gallery-group-tile")];
+  if(!tiles.length)return;
+  const mobile=matchMedia("(max-width:539px)").matches;
+  const preferred=Math.min(mobile?2:Number(group.dataset.columns)||2,tiles.length);
+  const frames=tiles.map(tile=>[...tile.querySelectorAll(".media-frame")].map(frame=>{
+    const media=frame.querySelector("img,video:not(.clip-overlay)");
+    const width=media?.naturalWidth||media?.videoWidth||Number(media?.getAttribute("width"));
+    const height=media?.naturalHeight||media?.videoHeight||Number(media?.getAttribute("height"));
+    return width&&height?width/height:0;
+  }));
+  const hasSingleMedia=frames.every(items=>items.length===1&&items[0]);
+  if(tiles.length===preferred&&hasSingleMedia){
+    const ratios=frames.flat();
+    const average=ratios.reduce((sum,ratio)=>sum+ratio,0)/tiles.length;
+    group.style.setProperty("--gallery-columns",preferred);
+    group.style.setProperty("--gallery-tracks",ratios.map(ratio=>`minmax(0,${ratio}fr)`).join(" "));
+    for(const tile of tiles){
+      tile.style.setProperty("--gallery-cell-ratio",average);
+      tile.classList.add("close-media-seams");
+    }
+    if(Number.isFinite(maxHeight))group.style.width=Math.max(1,Math.min(available,maxHeight*preferred*average-1))+"px";
+    return;
+  }
+  group.style.removeProperty("--gallery-tracks");
+  function plan(columns){
+    const rows=[];
+    let loss=.04*Math.abs(columns-preferred),heightPerColumn=0;
+    for(let index=0;index<tiles.length;index+=columns){
+      const items=frames.slice(index,index+columns);
+      const ratios=items.flat().filter(Boolean).sort((a,b)=>a-b);
+      const ratio=ratios.length?Math.sqrt(ratios[Math.floor((ratios.length-1)/2)]*ratios[Math.floor(ratios.length/2)]):1;
+      const count=Math.max(1,...items.map(frames=>frames.length));
+      heightPerColumn+=count/ratio;
+      // Score the area left inside centered frames, plus empty end cells.
+      loss+=(columns-items.length)*.28/tiles.length;
+      loss+=ratios.reduce((sum,value)=>sum+1-Math.min(value/ratio,ratio/value),0)/tiles.length;
+      rows.push({ratio,index,count:items.length});
+    }
+    return {columns,rows,heightPerColumn,loss};
+  }
+  let layout=plan(preferred);
+  // Preserve square groups and mobile columns. On desktop, favor rows with
+  // similar proportions when that leaves less blank space inside the cells.
+  if(!mobile&&tiles.length>4&&!Number.isInteger(Math.sqrt(tiles.length))&&hasSingleMedia){
+    for(const columns of [preferred-1,preferred+1]){
+      if(columns<2||columns>tiles.length)continue;
+      const alternate=plan(columns);
+      if(alternate.loss<layout.loss)layout=alternate;
+    }
+  }
+  group.style.setProperty("--gallery-columns",layout.columns);
+  const width=Number.isFinite(maxHeight)?Math.max(1,Math.min(available,maxHeight*layout.columns/layout.heightPerColumn-1)):available;
+  const cellWidth=width/layout.columns;
+  for(const row of layout.rows){
+    const cellHeight=cellWidth/row.ratio;
+    for(let index=row.index;index<row.index+row.count;index++){
+      const tile=tiles[index];
+      tile.style.setProperty("--gallery-cell-ratio",row.ratio);
+      const images=frames[index];
+      const ratio=images.length===1?images[0]:0;
+      // Seal rounding seams without enlarging images whose proportions differ visibly.
+      const empty=ratio?Math.max(cellHeight-cellWidth/ratio,cellWidth-cellHeight*ratio):Infinity;
+      tile.classList.toggle("close-media-seams",empty<=1);
+    }
+  }
+  if(Number.isFinite(maxHeight))group.style.width=width+"px";
+}
+
+const galleryFocusItems=document.querySelectorAll(".gallery-grid > :is([data-gallery-group],.gallery-slot),.gallery .compare .media-figure");
+for(const item of galleryFocusItems){
+  item.dataset.galleryFocusItem="";
+}
+if(galleryFocusItems.length){
+  const root=document.documentElement;
+  document.addEventListener("pointermove",event=>{
+    if(event.pointerType==="mouse"&&event.target.closest("[data-gallery-focus-item]"))root.setAttribute("data-gallery-pointer","");
+  },{passive:true});
+  document.addEventListener("keydown",()=>root.removeAttribute("data-gallery-pointer"),true);
+}
+const galleryGroups=[...document.querySelectorAll("[data-gallery-group]")];
+if(galleryGroups.length){
+  const fit=group=>layoutGalleryGroup(group,group.clientWidth);
+  for(const group of galleryGroups){
+    for(const type of ["load","loadedmetadata"])group.addEventListener(type,()=>fit(group),true);
+    fit(group);
+  }
+  window.addEventListener("resize",()=>galleryGroups.forEach(fit),{passive:true});
 }
 
 const workReturnKey = "sim-portfolio:work-return";
@@ -317,13 +628,28 @@ backToWorks?.addEventListener("click", event => {
 });
 
 document.addEventListener("click", event => {
-  const anchor = event.target.closest("a");
-  if (!anchor || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if(event.defaultPrevented||!plainClick(event)||event.target.closest("[data-edit-type]"))return;
+  const group=event.target.closest("[data-gallery-group]");
+  if(group&&typeof HTMLDialogElement!=="undefined"&&
+    (!document.documentElement.classList.contains("is-editing")||event.target.closest(".gallery-group-open"))){
+    event.preventDefault();
+    showMedia(group);
+    return;
+  }
+  const anchor=event.target.closest("a")||
+    event.target.closest(".gallery .video-stage")?.querySelector("[data-play]");
+  if(!anchor)return;
   if (anchor.hasAttribute("data-play")) {
     event.preventDefault();
-    play(anchor.closest("[data-video]"), anchor);
+    if(anchor.closest(".gallery")&&typeof HTMLDialogElement!=="undefined")showMedia(anchor);
+    else play(anchor.closest("[data-video]"), anchor);
   } else if (anchor.hasAttribute("data-still") && typeof HTMLDialogElement !== "undefined") {
     event.preventDefault();
-    showImage(anchor,event.target.closest(".companion-grid img"));
+    showMedia(anchor,event.target.closest(".companion-grid img"));
   }
+});
+document.addEventListener("keydown",event=>{
+  if(!event.target.matches("[data-gallery-group]")||!["Enter"," "].includes(event.key)||typeof HTMLDialogElement==="undefined")return;
+  event.preventDefault();
+  showMedia(event.target);
 });
