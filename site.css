@@ -383,3 +383,30 @@ html:not(.is-editing,[data-gallery-pointer]) .gallery:has([data-gallery-focus-it
   .company-carousel[data-columns="3"] .carousel-track { grid-auto-columns:calc((100% - 2 * var(--gutter)) / 3); }
   .company-single[data-single-columns="3"] .single-media { grid-template-columns:calc((100% - 2 * var(--gutter)) / 3) minmax(0,1fr); }
 }
+/* Project Home Navigation */
+.project-nav {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(.5rem, 2vw, 1rem);
+}
+
+.project-nav .project-home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-width: 64px;
+  min-height: 48px;
+  color: var(--muted);
+  transition: color .2s ease;
+}
+
+.project-nav .project-home span {
+  font-size: .8rem;
+  color: inherit;
+}
+
+.project-nav .project-home:hover {
+  color: var(--text);
+}
