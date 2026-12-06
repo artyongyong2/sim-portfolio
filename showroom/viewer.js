@@ -11,7 +11,7 @@ import {defaultUVDensity} from "./uv-settings.js";
 
 import {RGBELoader} from "./vendor/examples/jsm/loaders/RGBELoader.js";
 import {createComparison,createPipeline} from "./render-pipeline.js";
-import {renderDefaults} from "./quality-settings.js";
+import {renderDefaults,showroomTone} from "./quality-settings.js";
 import {createExhibitionMaterial,effectiveMaterial,materialDescription} from "./material-adjustment.js";
 import {createLightRig} from "./lighting-rig.js";
 
@@ -273,7 +273,7 @@ export async function activate(root,{edit=false,onPick,startCamera,createGizmo}=
       scene.background=new T.Color(config.background||studio.background);
       renderOptions={...renderDefaults,...config.rendering};
       if(custom?.exposure!==undefined)renderOptions.exposure=custom.exposure;
-      if(custom?.tone)renderOptions.tone=custom.tone;
+      renderOptions.tone=showroomTone(config);
       updateWipe();
       const defaultEnvironment=renderOptions.hdri&&hdr?hdr.texture:environment.texture;
       scene.environment=custom?.source==="off"?null:custom?.source==="custom"&&custom.environmentURL===hdrSource&&hdrTexture?hdrTexture:defaultEnvironment;
@@ -289,6 +289,7 @@ export async function activate(root,{edit=false,onPick,startCamera,createGizmo}=
       key.shadow.radius=renderOptions.softness;
       key.shadow.intensity=Math.min(1,renderOptions.shadow*2.3);
       renderer.shadowMap.enabled=config.shadow!==false&&renderOptions.shadow>0;
+      for(const {mesh} of parts)mesh.castShadow=mesh.receiveShadow=renderer.shadowMap.enabled;
       floor.material.opacity=renderOptions.shadow;
       contactMaterial.opacity=renderOptions.contact;
       const activeBound=focus?focus.wrapper.userData.bounds:box;
@@ -501,8 +502,7 @@ export async function activate(root,{edit=false,onPick,startCamera,createGizmo}=
           wrapper.userData.bounds=new T.Box3().setFromObject(wrapper);
         });
         box=new T.Box3().setFromObject(modelGroup);
-        for(const {mesh} of parts)mesh.castShadow=mesh.receiveShadow=config.shadow!==false;
-        renderer.shadowMap.enabled=config.shadow!==false;controls.autoRotate=config.rotate===true;
+        controls.autoRotate=config.rotate===true;
     }
     function selection(next){
       return next.mode==="single"?[next.models.find(model=>model.assetId===next.defaultModel)||next.models[0]].filter(Boolean):next.models;
@@ -519,7 +519,7 @@ export async function activate(root,{edit=false,onPick,startCamera,createGizmo}=
       const ordered=selected.map(model=>{const record=records.find(item=>item.model.assetId===model.assetId);record.model=model;return record;});
       records.splice(0,records.length,...ordered);
       if(changed){place();home=config.camera;frame(focus?null:home);}
-      adjust();lighting();drawButtons(cross);
+      controls.autoRotate=config.rotate===true;adjust();lighting();drawButtons(cross);
     }
     async function capture({modelId,thumbnail=false}={}){
       if(!ready)return null;
@@ -700,8 +700,9 @@ export async function activate(root,{edit=false,onPick,startCamera,createGizmo}=
         return {position:p.toArray(),rotation:q.toArray(),scale:s.x};
       },
       materialReport(id){
+        const target=id||records[0]?.model.assetId;
         const rows=new Map();
-        for(const part of parts.filter(item=>item.record.model.assetId===id)){
+        for(const part of parts.filter(item=>item.record.model.assetId===target)){
           part.indices.forEach((index,i)=>{
             const row=rows.get(index)||{index,raw:materialDescription([part.raw].flat()[i]),
               current:materialDescription(part.working[i].material),policy:effectiveMaterial(config,part.record.model,index),meshes:[]};

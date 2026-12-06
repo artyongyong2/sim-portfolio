@@ -89,7 +89,13 @@ const fill=(uniforms,prefix,params)=>{
 
 export function createExhibitionMaterial(linked){
   const material=linked.clone();
-  if(!material.isMeshStandardMaterial)return {material,apply:()=>{}};
+  function applyColor(values){
+    if(!material.color)return;
+    material.color.copy(linked.color);
+    if(values.baseColor)material.color.multiply(new T.Color(values.baseColor));
+    material.color.multiplyScalar(values.tintStrength??1);
+  }
+  if(!material.isMeshStandardMaterial)return {material,apply:applyColor};
   const uniforms={};
   for(const prefix of ["rq","mt"])for(const suffix of ["Input","Limits"])uniforms[prefix+suffix]={value:new T.Vector4()};
   uniforms.maskCut={value:0};
@@ -124,11 +130,7 @@ export function createExhibitionMaterial(linked){
     for(const [from,to] of [["metalness","metalness"],["roughness","roughness"],["ao","aoMapIntensity"],["specular","specularIntensity"],
       ["clearcoat","clearcoat"],["transmission","transmission"],["ior","ior"]])
       if(values[from]!==undefined&&to in material)material[to]=values[from];
-    if(material.color){
-      material.color.copy(linked.color);
-      if(values.baseColor)material.color.multiply(new T.Color(values.baseColor));
-      material.color.multiplyScalar(values.tintStrength??1);
-    }
+    applyColor(values);
     if(material.normalScale){
       material.normalScale.copy(linked.normalScale).multiplyScalar(values.normal??values.normalMultiplier??1);
     }

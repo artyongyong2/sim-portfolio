@@ -4,6 +4,15 @@ export const renderDefaults={
   key:1.94, fill:.9, rim:1.66, azimuth:-40, elevation:54, rotation:36,
   keyColor:"#fff2e4",fillColor:"#dfeaff",rimColor:"#edf4ff"
 };
+export function showroomTone(config){
+  return config.lighting?.tone || config.rendering?.tone || renderDefaults.tone;
+}
+
+export function setShowroomTone(config,tone){
+  if(config.lighting?.tone)config.lighting.tone=tone;
+  else (config.rendering??={}).tone=tone;
+}
+
 export const renderFields={
   exposure:[.15,2.5,.01],environment:[0,2,.01],ao:[0,1,.01],bloom:[0,1.5,.01],threshold:[.1,6,.05],
   radius:[0,1,.01],shadow:[0,1,.01],softness:[0,9,.25],contact:[0,1,.01],contrast:[.4,1.8,.01],
