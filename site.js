@@ -288,9 +288,6 @@ function showMedia(anchor, selectedImage) {
   back.textContent="그룹으로 돌아가기";
   back.onclick=returnToGroup;
   header.append(back);
-  const zoom = document.createElement("button");
-  zoom.type = "button";
-  zoom.textContent = "원본 크기";
   const close = document.createElement("button");
   close.type = "button";
   close.textContent = "닫기";
@@ -301,6 +298,7 @@ function showMedia(anchor, selectedImage) {
   viewport.tabIndex = 0;
   viewport.setAttribute("aria-label", "미디어 감상 영역");
   const image = new Image();
+  const imageZoom = lightboxImageZoom(viewport,image,offset=>show(offset));
   const count=document.createElement("output");
   count.setAttribute("aria-live","polite");
   const steps=[];
@@ -405,9 +403,7 @@ function showMedia(anchor, selectedImage) {
     const movie=entry.hasAttribute("data-play");
     const composite=entry.matches(selector);
     back.hidden=groupIndex===null;
-    zoom.hidden=movie||composite;
-    dialog.classList.remove("is-zoomed");
-    zoom.textContent="원본 크기";
+    imageZoom.setActive(!movie&&!composite);
     viewport.classList.toggle("is-video",movie);
     viewport.classList.toggle("is-group",composite);
     dialog.classList.toggle("is-group",composite);
@@ -418,9 +414,10 @@ function showMedia(anchor, selectedImage) {
       player=createPlayer(entry.closest("[data-video]"),viewport);
       startPlayback(player,trigger||entry,true);
     }else{
-      image.src=(entry===initial&&selectedImage?.currentSrc)||entry.href;
+      image.src=entry.href;
       image.alt=(entry===initial&&selectedImage?.alt)||entry.querySelector("img")?.alt||entry.getAttribute("aria-label")||"작업 이미지";
       viewport.replaceChildren(image);
+      imageZoom.reset();
     }
     count.textContent=`${index+1} / ${entries.length}`;
     count.hidden=entries.length<2;
@@ -431,11 +428,6 @@ function showMedia(anchor, selectedImage) {
     }
     viewport.scrollTo(0,0);
   }
-  zoom.onclick = () => {
-    const zoomed = dialog.classList.toggle("is-zoomed");
-    zoom.textContent = zoomed ? "화면에 맞춤" : "원본 크기";
-    viewport.scrollTo(0, 0);
-  };
   if(entries.length>1||entries.some(entry=>entry.matches(selector))){
     for(const [offset,label] of [[-1,"이전 미디어"],[1,"다음 미디어"]]){
       const button=document.createElement("button");
@@ -447,20 +439,20 @@ function showMedia(anchor, selectedImage) {
     }
     header.append(count);
     dialog.addEventListener("keydown",event=>{
-      if(!["ArrowLeft","ArrowRight"].includes(event.key)||dialog.classList.contains("is-zoomed")||event.target.closest("video"))return;
+      if(!["ArrowLeft","ArrowRight"].includes(event.key)||event.target.closest("video"))return;
       event.preventDefault();
       show(event.key==="ArrowLeft"?-1:1);
     });
     let touch;
     viewport.addEventListener("touchstart",event=>{touch=event.touches[0];},{passive:true});
     viewport.addEventListener("touchend",event=>{
-      if(!touch||dialog.classList.contains("is-zoomed")||viewport.classList.contains("is-video"))return;
+      if(!touch||viewport.matches(".is-still,.is-video"))return;
       const end=event.changedTouches[0], x=end.clientX-touch.clientX, y=end.clientY-touch.clientY;
       if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y))show(x<0?1:-1);
       touch=null;
     },{passive:true});
   }
-  header.append(zoom, close);
+  header.append(imageZoom.controls, close);
   dialog.append(header, viewport);
   document.body.append(dialog);
   dialog.addEventListener("click", event => {
@@ -483,12 +475,116 @@ function showMedia(anchor, selectedImage) {
   window.addEventListener("pagehide",stop);
   dialog.addEventListener("close", () => {
     stop();
+    imageZoom.dispose();
     window.removeEventListener("pagehide",stop);
     dialog.remove();
     anchor.focus({preventScroll:true});
   }, {once:true});
   dialog.showModal();
   show(0,videoAnchor?anchor:undefined);
+}
+
+function lightboxImageZoom(viewport,image,navigate){
+  const controls=document.createElement("div");
+  controls.className="lightbox-zoom";
+  const percent=document.createElement("output");
+  percent.setAttribute("aria-label","이미지 확대 배율");
+  const points=new Map();
+  let fit=1,scale=1,x=0,y=0,active=false,atFit=true,gesture;
+  const limit=(value,min,max)=>Math.min(max,Math.max(min,value));
+  const button=(label,description,action)=>{
+    const node=document.createElement("button");
+    node.type="button";node.textContent=label;node.setAttribute("aria-label",description);
+    node.onclick=action;return node;
+  };
+  const center=()=>({x:viewport.clientWidth/2,y:viewport.clientHeight/2});
+  const local=event=>{
+    const box=viewport.getBoundingClientRect();
+    return {x:event.clientX-box.left,y:event.clientY-box.top};
+  };
+  function paint(){
+    const middle=center();
+    const maxX=Math.max(0,image.naturalWidth*scale/2-middle.x);
+    const maxY=Math.max(0,image.naturalHeight*scale/2-middle.y);
+    x=limit(x,-maxX,maxX);y=limit(y,-maxY,maxY);
+    image.style.width=image.naturalWidth+"px";
+    image.style.height=image.naturalHeight+"px";
+    image.style.transform=`translate(-50%, -50%) translate(${x}px, ${y}px) scale(${scale})`;
+    percent.value=Math.round(scale*100)+"%";
+    viewport.classList.toggle("can-pan",maxX>0||maxY>0);
+  }
+  function change(next,from=center(),to=from){
+    if(!active||!image.naturalWidth)return;
+    const middle=center(),previous=scale;
+    scale=limit(next,Math.min(fit*.25,1),Math.max(4,fit*4));
+    x=to.x-middle.x-(from.x-middle.x-x)*scale/previous;
+    y=to.y-middle.y-(from.y-middle.y-y)*scale/previous;
+    atFit=false;
+    paint();
+  }
+  function resize(){
+    if(!active||!image.naturalWidth||!viewport.clientWidth||!viewport.clientHeight)return;
+    fit=Math.min(viewport.clientWidth/image.naturalWidth,viewport.clientHeight/image.naturalHeight);
+    if(atFit)scale=fit;
+    paint();
+  }
+  function reset(){
+    atFit=true;x=y=0;resize();
+  }
+  const observer=new ResizeObserver(resize);
+  observer.observe(viewport);
+  image.addEventListener("load",reset);
+  image.draggable=false;
+  controls.append(button("−","이미지 축소",()=>change(scale/1.25)),percent,
+    button("+","이미지 확대",()=>change(scale*1.25)),button("원본 크기","원본 크기",()=>change(1)),
+    button("맞춤","화면에 맞춤",reset));
+  viewport.addEventListener("wheel",event=>{
+    if(!active)return;
+    event.preventDefault();
+    const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1);
+    change(scale*Math.exp(-limit(delta,-240,240)*.003),local(event));
+  },{passive:false});
+  viewport.addEventListener("dblclick",()=>{if(active)reset();});
+  const pair=()=>{
+    const [a,b]=points.values();
+    return {center:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},distance:Math.hypot(a.x-b.x,a.y-b.y)};
+  };
+  viewport.addEventListener("pointerdown",event=>{
+    if(!active||event.button!==0||points.size>=2)return;
+    const point=local(event);
+    if(!points.size)gesture={start:point,swipe:event.pointerType==="touch"&&atFit,multi:false};
+    points.set(event.pointerId,point);
+    if(points.size===2)gesture.multi=true;
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("is-panning");
+  });
+  viewport.addEventListener("pointermove",event=>{
+    const previous=points.get(event.pointerId);
+    if(!previous)return;
+    const before=points.size===2?pair():null;
+    const point=local(event);
+    points.set(event.pointerId,point);
+    if(before){
+      const after=pair();
+      change(scale*after.distance/Math.max(1,before.distance),before.center,after.center);
+    }else if(viewport.classList.contains("can-pan")){
+      x+=point.x-previous.x;y+=point.y-previous.y;paint();
+    }
+  });
+  function end(event){
+    if(!points.delete(event.pointerId)||points.size)return;
+    viewport.classList.remove("is-panning");
+    if(event.type!=="pointerup"||!gesture?.swipe||gesture.multi)return;
+    const point=local(event),dx=point.x-gesture.start.x,dy=point.y-gesture.start.y;
+    if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy))navigate(dx<0?1:-1);
+  }
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])viewport.addEventListener(type,end);
+  return {controls,reset,dispose:()=>observer.disconnect(),setActive(value){
+    active=value;controls.hidden=!value;
+    points.clear();gesture=null;
+    viewport.classList.remove("can-pan","is-panning");
+    viewport.classList.toggle("is-still",value);
+  }};
 }
 
 function layoutGalleryGroup(group,available,maxHeight=Infinity){

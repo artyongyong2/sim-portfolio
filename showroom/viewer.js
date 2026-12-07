@@ -127,7 +127,7 @@ export async function activate(root,{edit=false,onPick,startCamera,createGizmo}=
     disposeModel(record.wrapper,related.flatMap(part=>[part.raw,part.original]));
     record.wrapper.removeFromParent();
   }
-  const active=buttons("3D 모델 감상","3D 모델 감상",()=>activate(root));
+  const active=buttons("3D Viewer","3D Viewer",()=>activate(root));
   function releaseParts(){
     for(const a of records)a.mixer?.stopAllAction();
     for(const mats of materials.values())for(const m of mats.values())m.dispose();
