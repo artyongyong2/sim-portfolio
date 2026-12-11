@@ -294,7 +294,6 @@ class HomeReelPlayer {
 
 const homeReelRoot=document.querySelector("[data-home-reel]");
 if(homeReelRoot && "IntersectionObserver" in window){
-  const startHomeReel=()=>new HomeReelPlayer(homeReelRoot);
-  if(document.readyState==="complete") startHomeReel();
-  else window.addEventListener("load",startHomeReel,{once:true});
+  // The deferred script runs after the markup is parsed. Other assets can finish later.
+  new HomeReelPlayer(homeReelRoot);
 }
